@@ -1,5 +1,7 @@
 # Win11 Remote Control Skill
 
+English | [中文](README.md)
+
 A lightweight HTTP proxy service running on Windows 11 that gives LLMs (e.g. Claude) safe and controlled remote desktop operation capabilities.
 
 ## Features

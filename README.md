@@ -1,5 +1,7 @@
 # Win11 Remote Control Skill
 
+[English](README.en.md) | 中文
+
 一个运行在 Windows 11 上的轻量级 HTTP 代理服务，为 LLM（大语言模型，如 Claude）提供安全、可控的远程桌面操作能力。
 
 ## 功能特性
