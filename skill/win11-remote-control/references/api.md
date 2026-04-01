@@ -36,7 +36,7 @@
 除 `/api/health` 外，所有接口需在请求头携带授权码：
 
 ```
-X-Auth-Token: 3F0697788EB54A9E
+X-Auth-Token: 6E37A288DC844762
 ```
 
 鉴权失败响应：
@@ -92,7 +92,7 @@ X-Auth-Token: 3F0697788EB54A9E
 **请求示例：**
 ```
 GET /api/screenshot?quality=80&monitor=0
-X-Auth-Token: 3F0697788EB54A9E
+X-Auth-Token: 6E37A288DC844762
 ```
 
 **响应示例：**
@@ -308,7 +308,7 @@ X-Auth-Token: 3F0697788EB54A9E
 **请求示例：**
 ```
 GET /api/clipboard/get
-X-Auth-Token: 3F0697788EB54A9E
+X-Auth-Token: 6E37A288DC844762
 ```
 
 **响应示例：**

@@ -5,11 +5,30 @@ import json
 import sys
 import os
 
+
+def scale_coordinate(value, source_size, target_size):
+    """将缩放图上的坐标还原到原图坐标系。"""
+    return round(float(value) * float(target_size) / float(source_size))
+
+
+def restore_coordinates(x, y, model_width, model_height, original_width, original_height):
+    """根据模型处理后的图像尺寸，计算缩放率并还原为原图坐标。"""
+    scale_x = float(original_width) / float(model_width)
+    scale_y = float(original_height) / float(model_height)
+    restored_x = round(float(x) * scale_x)
+    restored_y = round(float(y) * scale_y)
+    return {
+        "x": restored_x,
+        "y": restored_y,
+        "scale_x": scale_x,
+        "scale_y": scale_y,
+    }
+
 # 从TOOLS.md读取配置
 def get_config():
     config = {
-        "base_url": "http://192.168.31.46:8989",
-        "token": "3F0697788EB54A9E"
+        "base_url": "http://127.0.0.1:8989",
+        "token": "6E37A288DC844762"
     }
     tools_path = os.path.expanduser("~/.openclaw/workspace/TOOLS.md")
     if os.path.exists(tools_path):
@@ -62,13 +81,29 @@ def screenshot(output_path, quality=80, monitor=0):
     except Exception as e:
         print(f"❌ 截图出错：{str(e)}")
 
-def mouse_move(x, y, relative=False):
-    """移动鼠标"""
+def mouse_move(x, y, relative=False, source_width=None, source_height=None, target_width=None, target_height=None):
+    """移动鼠标；可将缩放后图像中的坐标还原到原始截图坐标系。"""
     try:
+        original_x = x
+        original_y = y
+        target_x = int(x)
+        target_y = int(y)
+
+        if not relative and all(v is not None for v in [source_width, source_height, target_width, target_height]):
+            restored = restore_coordinates(x, y, source_width, source_height, target_width, target_height)
+            target_x = restored["x"]
+            target_y = restored["y"]
+            print(
+                "ℹ️ 坐标还原："
+                f"模型图 {source_width}x{source_height} -> 原图 {target_width}x{target_height}，"
+                f"缩放率 x={restored['scale_x']:.4f}, y={restored['scale_y']:.4f}，"
+                f"({original_x}, {original_y}) -> ({target_x}, {target_y})"
+            )
+
         resp = requests.post(
             f"{CONFIG['base_url']}/api/mouse/move",
             headers=HEADERS,
-            json={"x": int(x), "y": int(y), "relative": relative},
+            json={"x": target_x, "y": target_y, "relative": relative},
             timeout=5
         )
         data = resp.json()
@@ -219,10 +254,12 @@ python win11_remote.py <命令> [参数]
 
 3. 鼠标操作
    mouse move <x> <y> [relative]
+   mouse move <x> <y> scaled <模型图宽> <模型图高> <原图宽> <原图高>
    mouse click [按钮(left/right/middle)] [double]
    mouse scroll <滚动格数>
    示例：
    mouse move 960 540
+   mouse move 480 270 scaled 1280 720 2560 1440
    mouse click right
    mouse scroll -3
 
@@ -238,6 +275,10 @@ python win11_remote.py <命令> [参数]
    clipboard get
    clipboard set <文本内容>
    clipboard paste <文本内容>
+
+6. 坐标换算
+   coord restore <x> <y> <模型图宽> <模型图高> <原图宽> <原图高>
+   示例：coord restore 334 706 1280 720 2560 1440
 """
     print(help_text)
 
@@ -269,8 +310,29 @@ if __name__ == "__main__":
                 sys.exit(1)
             x = sys.argv[3]
             y = sys.argv[4]
-            relative = len(sys.argv) > 5 and sys.argv[5] == "relative"
-            mouse_move(x, y, relative)
+            extra_args = sys.argv[5:]
+            relative = False
+            source_width = None
+            source_height = None
+            target_width = None
+            target_height = None
+
+            if extra_args:
+                if extra_args[0] == "relative":
+                    relative = True
+                elif extra_args[0] == "scaled":
+                    if len(extra_args) != 5:
+                        print("❌ scaled 模式需要提供：<模型图宽> <模型图高> <原图宽> <原图高>")
+                        sys.exit(1)
+                    source_width = int(extra_args[1])
+                    source_height = int(extra_args[2])
+                    target_width = int(extra_args[3])
+                    target_height = int(extra_args[4])
+                else:
+                    print("❌ 未知参数，支持：relative 或 scaled <模型图宽> <模型图高> <原图宽> <原图高>")
+                    sys.exit(1)
+
+            mouse_move(x, y, relative, source_width, source_height, target_width, target_height)
         elif subcmd == "click":
             button = sys.argv[3] if len(sys.argv) > 3 else "left"
             double = len(sys.argv) > 4 and sys.argv[4] == "double"
@@ -324,6 +386,39 @@ if __name__ == "__main__":
             clipboard_paste(text)
         else:
             print(f"❌ 未知剪贴板子命令：{subcmd}")
+    elif cmd == "coord":
+        if len(sys.argv) < 3:
+            print("❌ 请指定坐标子命令：restore")
+            sys.exit(1)
+        subcmd = sys.argv[2]
+        if subcmd == "restore":
+            if len(sys.argv) != 9:
+                print("❌ 用法：coord restore <x> <y> <模型图宽> <模型图高> <原图宽> <原图高>")
+                sys.exit(1)
+            restored = restore_coordinates(
+                sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7], sys.argv[8]
+            )
+            print(
+                json.dumps(
+                    {
+                        "input": {
+                            "x": int(sys.argv[3]),
+                            "y": int(sys.argv[4]),
+                            "model_width": int(sys.argv[5]),
+                            "model_height": int(sys.argv[6]),
+                            "original_width": int(sys.argv[7]),
+                            "original_height": int(sys.argv[8]),
+                        },
+                        "scale_x": restored["scale_x"],
+                        "scale_y": restored["scale_y"],
+                        "restored_x": restored["x"],
+                        "restored_y": restored["y"],
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(f"❌ 未知坐标子命令：{subcmd}")
     elif cmd == "help" or cmd == "-h" or cmd == "--help":
         print_help()
     else:
