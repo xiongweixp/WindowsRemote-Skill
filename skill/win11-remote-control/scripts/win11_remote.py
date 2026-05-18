@@ -236,6 +236,26 @@ def clipboard_paste(text):
     except Exception as e:
         print(f"❌ 粘贴出错：{str(e)}")
 
+def screen_locate(description, monitor=0):
+    """根据自然语言描述定位屏幕元素，返回实际像素坐标。
+    底层调用 UI-TARS 视觉模型，坐标精确，禁止用截图目测代替。"""
+    try:
+        resp = requests.post(
+            f"{CONFIG['base_url']}/api/screen/locate",
+            headers=HEADERS,
+            json={"description": description, "monitor": int(monitor)},
+            timeout=30
+        )
+        data = resp.json()
+        if data["code"] == 200:
+            d = data["data"]
+            print(f"✅ 定位成功：({d['x']}, {d['y']})  屏幕分辨率：{d['screenWidth']}x{d['screenHeight']}")
+            print(json.dumps(d))
+        else:
+            print(f"❌ 定位失败：{data['msg']}")
+    except Exception as e:
+        print(f"❌ 定位出错：{str(e)}")
+
 def print_help():
     """打印帮助信息"""
     help_text = """
@@ -252,7 +272,13 @@ python win11_remote.py <命令> [参数]
    screenshot <保存路径> [质量(1-100)] [显示器索引]
    示例：screenshot screen.jpg 80 0
 
-3. 鼠标操作
+3. 屏幕元素定位（必须用此命令获取目标坐标，禁止根据截图目测估算）
+   screen locate <描述文本> [显示器索引]
+   示例：
+   screen locate "蓝色的确认按钮"
+   screen locate "屏幕右下角的关闭按钮" 0
+
+4. 鼠标操作
    mouse move <x> <y> [relative]
    mouse move <x> <y> scaled <模型图宽> <模型图高> <原图宽> <原图高>
    mouse click [按钮(left/right/middle)] [double]
@@ -263,7 +289,7 @@ python win11_remote.py <命令> [参数]
    mouse click right
    mouse scroll -3
 
-4. 键盘操作
+5. 键盘操作
    keyboard press <按键名> [修饰键1,修饰键2...]
    keyboard type <文本内容>
    示例：
@@ -271,7 +297,7 @@ python win11_remote.py <命令> [参数]
    keyboard press c ctrl
    keyboard type "你好世界"
 
-5. 剪贴板操作
+6. 剪贴板操作
    clipboard get
    clipboard set <文本内容>
    clipboard paste <文本内容>
@@ -291,6 +317,20 @@ if __name__ == "__main__":
 
     if cmd == "health":
         health_check()
+    elif cmd == "screen":
+        if len(sys.argv) < 3:
+            print("❌ 请指定screen子命令：locate")
+            sys.exit(1)
+        subcmd = sys.argv[2]
+        if subcmd == "locate":
+            if len(sys.argv) < 4:
+                print("❌ 请指定目标描述文本")
+                sys.exit(1)
+            description = sys.argv[3]
+            monitor = int(sys.argv[4]) if len(sys.argv) > 4 else 0
+            screen_locate(description, monitor)
+        else:
+            print(f"❌ 未知screen子命令：{subcmd}")
     elif cmd == "screenshot":
         if len(sys.argv) < 3:
             print("❌ 请指定截图保存路径")

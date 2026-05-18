@@ -50,3 +50,25 @@ public class HealthData
     public string Uptime { get; set; } = string.Empty;
     public long TotalRequests { get; set; }
 }
+
+public class LocateElementRequest
+{
+    /// <summary>屏幕目标描述，例如"蓝色的确认按钮"</summary>
+    public string Description { get; set; } = string.Empty;
+    /// <summary>显示器索引，默认 0（主显示器）</summary>
+    public int Monitor { get; set; } = 0;
+}
+
+public class LocateElementData
+{
+    /// <summary>实际像素坐标 X</summary>
+    public int X { get; set; }
+    /// <summary>实际像素坐标 Y</summary>
+    public int Y { get; set; }
+    /// <summary>UI-TARS 归一化坐标 X（0~1000）</summary>
+    public int NormalizedX { get; set; }
+    /// <summary>UI-TARS 归一化坐标 Y（0~1000）</summary>
+    public int NormalizedY { get; set; }
+    public int ScreenWidth { get; set; }
+    public int ScreenHeight { get; set; }
+}

@@ -48,6 +48,8 @@ public class HttpService
 
     private WebApplication? _app;
     private CancellationTokenSource? _cts;
+    private UITarsClient? _tars;
+    private UITarsClient GetTarsClient() => _tars ??= new UITarsClient();
 
     public ServiceStats Stats { get; } = new();
     public bool IsRunning { get; private set; }
@@ -116,6 +118,8 @@ public class HttpService
         catch { }
         finally
         {
+            _tars?.Dispose();
+            _tars = null;
             IsRunning = false;
             StatusChanged?.Invoke(false);
         }
@@ -334,6 +338,45 @@ public class HttpService
                 _log.Log(ip, "POST /api/clipboard/set", true, 200);
                 Stats.Record(true);
                 return Results.Json(ApiResponse.Success());
+            }
+            catch (Exception ex)
+            {
+                Stats.Record(false);
+                return Results.Json(ApiResponse.ServerError(ex.Message));
+            }
+        });
+
+        // Locate element via UI-TARS
+        app.MapPost("/api/screen/locate", async (HttpContext ctx) =>
+        {
+            var ip = GetClientIp(ctx);
+            if (!CheckAuth(ctx)) { _log.Log(ip, "POST /api/screen/locate", false, 403); Stats.Record(false); return Results.Json(ApiResponse.Forbidden()); }
+            if (!CheckRateLimit(ip)) return Results.Json(ApiResponse.BadRequest("rate limit exceeded"));
+            var req = await ctx.Request.ReadFromJsonAsync<LocateElementRequest>();
+            if (req == null || string.IsNullOrWhiteSpace(req.Description))
+                return Results.Json(ApiResponse.BadRequest("description is required"));
+            try
+            {
+                var (bytes, w, h) = await Task.Run(() => _screen.Capture(req.Monitor, _config.Current.ScreenshotQuality));
+                var tarsResult = await GetTarsClient().AskAsync(bytes, req.Description);
+                if (tarsResult.Point is null)
+                {
+                    _log.Log(ip, "POST /api/screen/locate", false, 200);
+                    Stats.Record(false);
+                    return Results.Json(ApiResponse.BadRequest($"element not found: {tarsResult.RawContent}"));
+                }
+                var pixel = UITarsClient.ToPixel(tarsResult.Point, w, h);
+                _log.Log(ip, "POST /api/screen/locate", true, 200);
+                Stats.Record(true);
+                return Results.Json(ApiResponse.Success(new LocateElementData
+                {
+                    X = pixel.X,
+                    Y = pixel.Y,
+                    NormalizedX = tarsResult.Point.X,
+                    NormalizedY = tarsResult.Point.Y,
+                    ScreenWidth = w,
+                    ScreenHeight = h
+                }));
             }
             catch (Exception ex)
             {

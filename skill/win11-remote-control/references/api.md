@@ -118,7 +118,73 @@ X-Auth-Token: 6E37A288DC844762
 
 ---
 
-### 3. 鼠标移动
+### 3. 屏幕元素定位
+
+**POST** `/api/screen/locate`
+
+截取当前屏幕，调用本地 UI-TARS 视觉模型（需提前在 LM Studio 启动 `ui-tars-7b-dpo`），根据自然语言描述定位目标元素，返回其实际像素坐标。
+
+> **前置条件**：LM Studio 已在本机 `127.0.0.1:1234` 启动并加载 `ui-tars-7b-dpo` 模型。
+
+**请求体：**
+
+```json
+{
+  "description": "蓝色的确认按钮",
+  "monitor": 0
+}
+```
+
+| 字段          | 类型   | 必填 | 默认值 | 说明 |
+|---------------|--------|------|--------|------|
+| `description` | string | 是   | —      | 屏幕目标的自然语言描述（越具体识别率越高） |
+| `monitor`     | int    | 否   | `0`    | 显示器索引，0 为主显示器 |
+
+**描述建议：**
+
+| 写法 | 效果 |
+|------|------|
+| `"蓝色的'提交'按钮"` | 推荐，颜色+文字双重定位 |
+| `"屏幕右下角的关闭按钮"` | 推荐，位置+功能描述 |
+| `"按钮"` | 不推荐，过于模糊 |
+
+**响应示例（成功）：**
+```json
+{
+  "code": 200,
+  "msg": "success",
+  "data": {
+    "x": 960,
+    "y": 540,
+    "normalizedX": 500,
+    "normalizedY": 375,
+    "screenWidth": 1920,
+    "screenHeight": 1440
+  }
+}
+```
+
+| 字段           | 类型 | 说明 |
+|----------------|------|------|
+| `x`            | int  | 目标元素的实际像素 X 坐标 |
+| `y`            | int  | 目标元素的实际像素 Y 坐标 |
+| `normalizedX`  | int  | UI-TARS 归一化坐标 X，范围 `0~1000` |
+| `normalizedY`  | int  | UI-TARS 归一化坐标 Y，范围 `0~1000` |
+| `screenWidth`  | int  | 截图时屏幕宽度（像素） |
+| `screenHeight` | int  | 截图时屏幕高度（像素） |
+
+**响应示例（未找到元素）：**
+```json
+{
+  "code": 400,
+  "msg": "element not found: <model raw output>",
+  "data": null
+}
+```
+
+---
+
+### 4. 鼠标移动
 
 **POST** `/api/mouse/move`
 
@@ -153,7 +219,7 @@ X-Auth-Token: 6E37A288DC844762
 
 ---
 
-### 4. 鼠标点击
+### 5. 鼠标点击
 
 **POST** `/api/mouse/click`
 
@@ -190,7 +256,7 @@ X-Auth-Token: 6E37A288DC844762
 
 ---
 
-### 5. 鼠标滚轮
+### 6. 鼠标滚轮
 
 **POST** `/api/mouse/scroll`
 
@@ -213,7 +279,7 @@ X-Auth-Token: 6E37A288DC844762
 
 ---
 
-### 6. 键盘按键
+### 7. 键盘按键
 
 **POST** `/api/keyboard/press`
 
@@ -273,7 +339,7 @@ X-Auth-Token: 6E37A288DC844762
 
 ---
 
-### 7. 文字输入
+### 8. 文字输入
 
 **POST** `/api/keyboard/type`
 
@@ -299,7 +365,7 @@ X-Auth-Token: 6E37A288DC844762
 
 ---
 
-### 8. 获取剪贴板
+### 9. 获取剪贴板
 
 **GET** `/api/clipboard/get`
 
@@ -324,7 +390,7 @@ X-Auth-Token: 6E37A288DC844762
 
 ---
 
-### 9. 设置剪贴板
+### 10. 设置剪贴板
 
 **POST** `/api/clipboard/set`
 
@@ -343,7 +409,7 @@ X-Auth-Token: 6E37A288DC844762
 
 ---
 
-### 10. 设置剪贴板并粘贴
+### 11. 设置剪贴板并粘贴
 
 **POST** `/api/clipboard/paste`
 
@@ -366,11 +432,90 @@ X-Auth-Token: 6E37A288DC844762
 
 | code | 场景 |
 |------|------|
-| `400` | 请求体格式错误、缺少必填参数、键名不存在、超出速率限制 |
+| `400` | 请求体格式错误、缺少必填参数、键名不存在、元素未找到、超出速率限制 |
 | `403` | 未携带 `X-Auth-Token` 或授权码错误 |
-| `500` | 服务内部错误（截图失败、操作系统拒绝等） |
+| `500` | 服务内部错误（截图失败、操作系统拒绝、UI-TARS 连接失败等） |
 
 速率限制错误示例（默认每 IP 每秒最多 10 次）：
 ```json
 { "code": 400, "msg": "rate limit exceeded", "data": null }
 ```
+
+---
+
+## 完整调用示例
+
+### cURL
+
+```bash
+BASE=http://127.0.0.1:8989
+TOKEN=3F0697788EB54A9E
+
+# 健康检查
+curl $BASE/api/health
+
+# 截图（保存到本地）
+curl "$BASE/api/screenshot?quality=80" -H "X-Auth-Token: $TOKEN" \
+  | python3 -c "import sys,json,base64; d=json.load(sys.stdin); open('screen.jpg','wb').write(base64.b64decode(d['data']['image']))"
+
+# 定位屏幕元素，获取像素坐标
+curl -X POST $BASE/api/screen/locate -H "X-Auth-Token: $TOKEN" -H "Content-Type: application/json" \
+  -d '{"description":"蓝色的确认按钮"}'
+
+# 移动鼠标并左键点击
+curl -X POST $BASE/api/mouse/move  -H "X-Auth-Token: $TOKEN" -H "Content-Type: application/json" -d '{"x":960,"y":540}'
+curl -X POST $BASE/api/mouse/click -H "X-Auth-Token: $TOKEN" -H "Content-Type: application/json" -d '{"button":"left"}'
+
+# 按 Win+R 打开运行对话框，输入 notepad 并回车
+curl -X POST $BASE/api/keyboard/press -H "X-Auth-Token: $TOKEN" -H "Content-Type: application/json" -d '{"key":"r","modifiers":["win"]}'
+curl -X POST $BASE/api/keyboard/type  -H "X-Auth-Token: $TOKEN" -H "Content-Type: application/json" -d '{"text":"notepad"}'
+curl -X POST $BASE/api/keyboard/press -H "X-Auth-Token: $TOKEN" -H "Content-Type: application/json" -d '{"key":"enter"}'
+```
+
+### Python
+
+```python
+import requests, base64
+
+BASE    = "http://127.0.0.1:8989"
+HEADERS = {"X-Auth-Token": "3F0697788EB54A9E", "Content-Type": "application/json"}
+
+def get(path, **params):
+    return requests.get(BASE + path, headers=HEADERS, params=params).json()
+
+def post(path, **body):
+    return requests.post(BASE + path, headers=HEADERS, json=body).json()
+
+# 截图并保存
+data = get("/api/screenshot", quality=80)
+with open("screen.jpg", "wb") as f:
+    f.write(base64.b64decode(data["data"]["image"]))
+
+# 定位元素并点击
+result = post("/api/screen/locate", description="蓝色的确认按钮")
+if result["code"] == 200:
+    x, y = result["data"]["x"], result["data"]["y"]
+    post("/api/mouse/move", x=x, y=y)
+    post("/api/mouse/click", button="left")
+
+# 输入中文
+post("/api/keyboard/type", text="你好世界")
+```
+
+---
+
+## LLM Agent 集成
+
+项目 `skills/` 目录提供了开箱即用的 Claude Agent 集成：
+
+```bash
+pip install anthropic requests
+
+# 单次任务
+python skills/agent.py "帮我打开记事本并输入 Hello World"
+
+# 交互模式
+python skills/agent.py
+```
+
+工具定义文件 `skills/tools.json` 遵循 Anthropic tool_use 格式，可直接用于其他兼容 OpenAI function calling 格式的框架。
