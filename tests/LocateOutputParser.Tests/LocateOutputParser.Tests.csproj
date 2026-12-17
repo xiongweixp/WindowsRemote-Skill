@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../csproject/Helpers/LocateOutputParser.cs" Link="LocateOutputParser.cs" />
+    <Compile Include="../../csproject/Models/RequestModels.cs" Link="RequestModels.cs" />
+  </ItemGroup>
+</Project>

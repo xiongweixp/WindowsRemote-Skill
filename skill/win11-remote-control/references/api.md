@@ -182,6 +182,17 @@ X-Auth-Token: 6E37A288DC844762
 }
 ```
 
+**响应示例（模型输出无法解析）：**
+```json
+{
+  "code": 400,
+  "msg": "model output parse error: <model raw output>",
+  "data": null
+}
+```
+
+两种失败均使用响应体中的 `code` 区分，HTTP 状态仍为 200。模型连接或超时错误返回响应体 `code` 500。启用服务日志时，原始模型输出会记录在日志中。
+
 ---
 
 ### 4. 鼠标移动

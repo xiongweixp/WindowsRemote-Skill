@@ -359,26 +359,20 @@ public class HttpService
             {
                 var (bytes, w, h) = await Task.Run(() => _screen.Capture(req.Monitor, _config.Current.ScreenshotQuality));
                 var tarsResult = await GetTarsClient().AskAsync(bytes, req.Description);
-                if (tarsResult.Point is null)
+                _log.LogLocateOutput(ip, tarsResult.RawContent);
+                var screens = System.Windows.Forms.Screen.AllScreens;
+                var bounds = screens[req.Monitor >= 0 && req.Monitor < screens.Length ? req.Monitor : 0].Bounds;
+                var result = LocateOutputParser.Parse(tarsResult.RawContent, w, h, bounds.X, bounds.Y);
+                if (result.Status != LocateParseStatus.Success)
                 {
                     _log.Log(ip, "POST /api/screen/locate", false, 200);
                     Stats.Record(false);
-                    return Results.Json(ApiResponse.BadRequest($"element not found: {tarsResult.RawContent}"));
+                    string error = result.Status == LocateParseStatus.NotFound ? "element not found" : "model output parse error";
+                    return Results.Json(ApiResponse.BadRequest($"{error}: {tarsResult.RawContent}"));
                 }
-                var pixel = UITarsClient.ToPixel(tarsResult.Point, w, h);
-                var screens = System.Windows.Forms.Screen.AllScreens;
-                var bounds = screens[req.Monitor >= 0 && req.Monitor < screens.Length ? req.Monitor : 0].Bounds;
                 _log.Log(ip, "POST /api/screen/locate", true, 200);
                 Stats.Record(true);
-                return Results.Json(ApiResponse.Success(new LocateElementData
-                {
-                    X = pixel.X + bounds.X,
-                    Y = pixel.Y + bounds.Y,
-                    NormalizedX = (int)Math.Round(tarsResult.Point.X * 1000),
-                    NormalizedY = (int)Math.Round(tarsResult.Point.Y * 1000),
-                    ScreenWidth = w,
-                    ScreenHeight = h
-                }));
+                return Results.Json(ApiResponse.Success(result.Data));
             }
             catch (Exception ex)
             {

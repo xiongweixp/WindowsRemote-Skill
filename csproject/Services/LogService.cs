@@ -37,6 +37,18 @@ public class LogService
         }
     }
 
+    public void LogLocateOutput(string clientIp, string rawContent)
+    {
+        if (!_config.Current.EnableLogging) return;
+        var entry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [WARN] [{clientIp}] [POST /api/screen/locate] model output: {rawContent}";
+        var logFile = Path.Combine(LogDir, $"{DateTime.Now:yyyyMMdd}.log");
+        lock (_lock)
+        {
+            try { File.AppendAllText(logFile, entry + Environment.NewLine); }
+            catch { }
+        }
+    }
+
     private void CleanOldLogs()
     {
         try

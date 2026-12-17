@@ -17,17 +17,8 @@ using System.Threading.Tasks;
 // 数据模型
 // ─────────────────────────────────────────────
 
-/// <summary>截图内归一化坐标（0 到 1）</summary>
-public record ModelPoint(double X, double Y);
-
 /// <summary>MAI-UI 返回结果</summary>
-public record UITarsResult(
-    ModelPoint? Point,    // 模型空间坐标，解析失败时为 null
-    string RawContent     // 模型原始回答
-);
-
-/// <summary>像素坐标（换算后）</summary>
-public record PixelPoint(int X, int Y);
+public record UITarsResult(string RawContent);
 
 // ─────────────────────────────────────────────
 // 接口
@@ -59,8 +50,8 @@ public class UITarsClient : IUITarsClient, IDisposable
 
     public const string SystemPrompt =
         "Locate the center of the requested GUI element. Return only JSON in the form " +
-        "{\"x\": 0.5, \"y\": 0.5}, with x and y independently normalized to the image width and height, " +
-        "each in the range 0 to 1. If the element is not visible, return {\"error\": \"not found\"}.";
+        "{\"x\": 500, \"y\": 500}, with x and y independently normalized to the image width and height, " +
+        "each in the range 0 to 1000. If the element is not visible, return {\"error\": \"not found\"}.";
 
     // ── 字段 ──────────────────────────────────
 
@@ -149,34 +140,10 @@ public class UITarsClient : IUITarsClient, IDisposable
             .GetProperty("content")
             .GetString() ?? string.Empty;
 
-        ModelPoint? point = ParseBboxCoordinate(content);
-        return new UITarsResult(point, content);
+        return new UITarsResult(content);
     }
 
     // ── 辅助方法 ──────────────────────────────
-
-    /// <summary>
-    /// 从模型输出中提取 0 到 1 范围的归一化坐标。
-    /// </summary>
-    public static ModelPoint? ParseBboxCoordinate(string content)
-    {
-        var m = Regex.Match(content, @"[""']x[""']\s*:\s*(?<x>0(?:\.\d+)?|1(?:\.0+)?)\s*,\s*[""']y[""']\s*:\s*(?<y>0(?:\.\d+)?|1(?:\.0+)?)(?=\s*[,}])", RegexOptions.IgnoreCase);
-        if (!m.Success) m = Regex.Match(content, @"(?:click|left_click)\s*\(\s*x\s*=\s*(?<x>0(?:\.\d+)?|1(?:\.0+)?)\s*,\s*y\s*=\s*(?<y>0(?:\.\d+)?|1(?:\.0+)?)\s*\)", RegexOptions.IgnoreCase);
-        if (!m.Success) m = Regex.Match(content, @"[""'](?:coordinate|coordinates|position)[""']\s*:\s*\[\s*(?<x>0(?:\.\d+)?|1(?:\.0+)?)\s*,\s*(?<y>0(?:\.\d+)?|1(?:\.0+)?)\s*\]", RegexOptions.IgnoreCase);
-        if (!m.Success) return null;
-        return new ModelPoint(double.Parse(m.Groups["x"].Value, System.Globalization.CultureInfo.InvariantCulture),
-                              double.Parse(m.Groups["y"].Value, System.Globalization.CultureInfo.InvariantCulture));
-    }
-
-    /// <summary>
-    /// 将归一化坐标换算为截图内像素坐标。
-    /// </summary>
-    public static PixelPoint ToPixel(ModelPoint p, int screenW, int screenH)
-    {
-        int px = Math.Clamp((int)Math.Round(p.X * screenW), 0, screenW - 1);
-        int py = Math.Clamp((int)Math.Round(p.Y * screenH), 0, screenH - 1);
-        return new PixelPoint(px, py);
-    }
 
     private static byte[] ResizeTo(byte[] data, int w, int h)
     {
