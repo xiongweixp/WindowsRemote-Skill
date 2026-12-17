@@ -238,18 +238,18 @@ def clipboard_paste(text):
 
 def screen_locate(description, monitor=0):
     """根据自然语言描述定位屏幕元素，返回实际像素坐标。
-    底层调用 UI-TARS 视觉模型，坐标精确，禁止用截图目测代替。"""
+    底层调用 MAI-UI 视觉模型，返回桌面绝对坐标。"""
     try:
         resp = requests.post(
             f"{CONFIG['base_url']}/api/screen/locate",
             headers=HEADERS,
             json={"description": description, "monitor": int(monitor)},
-            timeout=30
+            timeout=200
         )
         data = resp.json()
         if data["code"] == 200:
             d = data["data"]
-            print(f"✅ 定位成功：({d['x']}, {d['y']})  屏幕分辨率：{d['screenWidth']}x{d['screenHeight']}")
+            print(f"✅ 定位成功：桌面绝对坐标 X={d['x']}, Y={d['y']}  屏幕分辨率：{d['screenWidth']}x{d['screenHeight']}")
             print(json.dumps(d))
         else:
             print(f"❌ 定位失败：{data['msg']}")
@@ -274,6 +274,7 @@ python win11_remote.py <命令> [参数]
 
 3. 屏幕元素定位（必须用此命令获取目标坐标，禁止根据截图目测估算）
    screen locate <描述文本> [显示器索引]
+   返回的 X、Y 已是桌面绝对坐标，可直接用于 mouse move，不要再次缩放。
    示例：
    screen locate "蓝色的确认按钮"
    screen locate "屏幕右下角的关闭按钮" 0
@@ -303,6 +304,7 @@ python win11_remote.py <命令> [参数]
    clipboard paste <文本内容>
 
 6. 坐标换算
+   仅用于其他来源的截图坐标，不能对 screen locate 的结果再次换算；副屏还需加桌面偏移。
    coord restore <x> <y> <模型图宽> <模型图高> <原图宽> <原图高>
    示例：coord restore 334 706 1280 720 2560 1440
 """

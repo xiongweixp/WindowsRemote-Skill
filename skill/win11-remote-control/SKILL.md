@@ -15,7 +15,7 @@ description: 远程控制Windows 11桌面的技能，支持屏幕截图、鼠标
 |------|------|
 | 健康检查 | 确认远程控制服务是否正常运行 |
 | 屏幕截图 | 获取远程桌面的实时截图 |
-| **屏幕元素定位** | **根据自然语言描述精确定位屏幕元素坐标（调用 UI-TARS 视觉模型）** |
+| **屏幕元素定位** | **根据自然语言描述定位屏幕元素坐标（调用 MAI-UI 视觉模型）** |
 | 鼠标操作 | 移动鼠标、点击、滚轮滚动 |
 | 键盘操作 | 模拟按键、组合键、输入任意文本 |
 | 剪贴板操作 | 读取/写入剪贴板内容、直接粘贴文本 |
@@ -26,12 +26,14 @@ description: 远程控制Windows 11桌面的技能，支持屏幕截图、鼠标
 
 原因：
 - 大模型对截图的坐标估算存在显著误差，尤其是高分辨率或多显示器环境下
-- `screen locate` 底层调用 UI-TARS 视觉模型，返回精确的实际像素坐标
+- `screen locate` 底层调用 MAI-UI 视觉模型，返回桌面绝对像素坐标
+- 返回的 `x`、`y` 已还原到桌面坐标，可直接用于 `mouse move`，不要再次缩放；副屏坐标可能为负
+- 模型可能定位不准，操作后检查界面状态，必要时重新定位
 - 估算坐标会导致鼠标点击位置偏差，操作失败
 
 **正确流程：**
 ```
-截图（了解界面状态） → screen locate（精确定位目标） → mouse move + click（执行操作）
+截图（了解界面状态） → screen locate（定位目标） → mouse move + click（执行操作） → 检查结果
 ```
 
 **错误做法（禁止）：**
@@ -42,8 +44,9 @@ description: 远程控制Windows 11桌面的技能，支持屏幕截图、鼠标
 ## 使用流程
 1. 首先调用健康检查接口确认服务可用
 2. 截图了解当前界面状态
-3. 需要点击某元素时，**必须**先调用 `screen locate` 获取精确坐标
-4. 使用返回的精确坐标执行鼠标操作
+3. 需要点击某元素时，**必须**先调用 `screen locate` 获取坐标
+4. 使用返回的桌面绝对坐标执行鼠标操作，并检查结果
+5. 向用户报告定位结果时，明确给出实际的 X、Y 坐标
 
 ## 调用示例
 ### Python 脚本调用
@@ -55,17 +58,13 @@ python scripts/win11_remote.py health
 # 截图保存到本地
 python scripts/win11_remote.py screenshot screen.jpg
 
-# 定位屏幕元素，获取精确坐标（必须用此方式，禁止目测估算）
+# 定位屏幕元素，获取桌面绝对坐标（必须用此方式，禁止目测估算）
 python scripts/win11_remote.py screen locate "蓝色的确认按钮"
 python scripts/win11_remote.py screen locate "屏幕右下角的关闭按钮" 0
 
-# 移动鼠标到screen locate返回的坐标并点击
+# 将以下示例坐标替换成 screen locate 实际返回的 x、y，再点击
 python scripts/win11_remote.py mouse move 960 540
 python scripts/win11_remote.py mouse click left
-
-# 如果模型看到的是缩放后的图，先根据模型图尺寸和原图尺寸计算缩放率，再还原到原始截图坐标
-python scripts/win11_remote.py coord restore 480 270 1280 720 2560 1440
-python scripts/win11_remote.py mouse move 480 270 scaled 1280 720 2560 1440
 
 # 按Win+R打开运行窗口
 python scripts/win11_remote.py keyboard press r win

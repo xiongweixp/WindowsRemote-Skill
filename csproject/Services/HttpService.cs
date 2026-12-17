@@ -346,7 +346,7 @@ public class HttpService
             }
         });
 
-        // Locate element via UI-TARS
+        // Locate element via MAI-UI
         app.MapPost("/api/screen/locate", async (HttpContext ctx) =>
         {
             var ip = GetClientIp(ctx);
@@ -366,14 +366,16 @@ public class HttpService
                     return Results.Json(ApiResponse.BadRequest($"element not found: {tarsResult.RawContent}"));
                 }
                 var pixel = UITarsClient.ToPixel(tarsResult.Point, w, h);
+                var screens = System.Windows.Forms.Screen.AllScreens;
+                var bounds = screens[req.Monitor >= 0 && req.Monitor < screens.Length ? req.Monitor : 0].Bounds;
                 _log.Log(ip, "POST /api/screen/locate", true, 200);
                 Stats.Record(true);
                 return Results.Json(ApiResponse.Success(new LocateElementData
                 {
-                    X = pixel.X,
-                    Y = pixel.Y,
-                    NormalizedX = tarsResult.Point.X,
-                    NormalizedY = tarsResult.Point.Y,
+                    X = pixel.X + bounds.X,
+                    Y = pixel.Y + bounds.Y,
+                    NormalizedX = (int)Math.Round(tarsResult.Point.X * 1000),
+                    NormalizedY = (int)Math.Round(tarsResult.Point.Y * 1000),
                     ScreenWidth = w,
                     ScreenHeight = h
                 }));

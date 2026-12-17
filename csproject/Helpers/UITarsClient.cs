@@ -1,9 +1,4 @@
-/*
- * UI-TARS C# 接口
- * 调用本地 LM Studio 部署的 ui-tars-1.5-7b 模型
- * API 兼容 OpenAI Chat Completions 格式
- * 坐标系：模型处理图像空间（需通过 SmartResize 换算为原图像素坐标）
- */
+// MAI-UI local vision client.
 
 using System;
 using System.Drawing;
@@ -22,10 +17,10 @@ using System.Threading.Tasks;
 // 数据模型
 // ─────────────────────────────────────────────
 
-/// <summary>模型空间坐标（SmartResize 处理后的图像尺寸下的坐标）</summary>
-public record ModelPoint(int X, int Y);
+/// <summary>截图内归一化坐标（0 到 1）</summary>
+public record ModelPoint(double X, double Y);
 
-/// <summary>UI-TARS 返回结果</summary>
+/// <summary>MAI-UI 返回结果</summary>
 public record UITarsResult(
     ModelPoint? Point,    // 模型空间坐标，解析失败时为 null
     string RawContent     // 模型原始回答
@@ -56,39 +51,22 @@ public class UITarsClient : IUITarsClient, IDisposable
 {
     // ── 常量 ──────────────────────────────────
 
-    /// <summary>LM Studio 默认地址；如已修改端口请同步更新</summary>
-    public const string DefaultBaseUrl = "http://127.0.0.1:1234/v1";
+    /// <summary>本地 OpenAI 兼容服务地址</summary>
+    public const string DefaultBaseUrl = "http://127.0.0.1:9931/v1";
 
-    /// <summary>模型名称，需与 LM Studio 中加载的模型一致</summary>
-    public const string DefaultModel = "Bytedancing/ui-tars-1.5-7B";
-
-    /// <summary>发送给模型前将图像统一缩放到此分辨率，坐标直接对应该空间</summary>
-    public const int TargetW = 1920;
-    public const int TargetH = 1080;
-
-    private const int ImageFactor = 28;
-    private const int MinPixels = 4 * ImageFactor * ImageFactor;
-    private const int MaxPixels = 16384 * ImageFactor * ImageFactor;
+    /// <summary>模型名称，需与服务中加载的模型一致</summary>
+    public const string DefaultModel = "MAI-UI-8B-GGUF";
 
     public const string SystemPrompt =
-        "You are a GUI agent. You are given a task and a screenshot of the current state of the screen. " +
-        "You need to perform the task by outputting actions.";
+        "Locate the center of the requested GUI element. Return only JSON in the form " +
+        "{\"x\": 0.5, \"y\": 0.5}, with x and y independently normalized to the image width and height, " +
+        "each in the range 0 to 1. If the element is not visible, return {\"error\": \"not found\"}.";
 
     // ── 字段 ──────────────────────────────────
 
     private readonly HttpClient _http;
     private readonly string _baseUrl;
     private readonly string _model;
-
-    // 匹配 "bbox_2d": [x, y] 格式
-    private static readonly Regex _bboxRegex =
-        new(@"""bbox_2d""\s*:\s*\[\s*(\d+)\s*,\s*(\d+)\s*\]",
-            RegexOptions.Compiled);
-
-    // 匹配 <|box_start|>(x,y)<|box_end|> 格式
-    private static readonly Regex _boxTagRegex =
-        new(@"<\|box_start\|>\((\d+),\s*(\d+)\)<\|box_end\|>",
-            RegexOptions.Compiled);
 
     // ── 构造 ──────────────────────────────────
 
@@ -98,7 +76,7 @@ public class UITarsClient : IUITarsClient, IDisposable
     {
         _baseUrl = baseUrl.TrimEnd('/');
         _model   = model;
-        _http    = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        _http    = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
         _http.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", "lm-studio");
     }
@@ -107,13 +85,19 @@ public class UITarsClient : IUITarsClient, IDisposable
 
     public async Task<UITarsResult> AskAsync(byte[] screenshotBytes, string task)
     {
-        byte[] resized = ResizeTo(screenshotBytes, TargetW, TargetH);
+        using var imageStream = new MemoryStream(screenshotBytes);
+        using var image = new Bitmap(imageStream);
+        double scale = Math.Min(1.0, 1280.0 / Math.Max(image.Width, image.Height));
+        byte[] resized = ResizeTo(screenshotBytes, Math.Max(1, (int)Math.Round(image.Width * scale)),
+            Math.Max(1, (int)Math.Round(image.Height * scale)));
         string base64 = Convert.ToBase64String(resized);
         string mimeType = "image/png";
 
         var body = new JsonObject
         {
             ["model"] = _model,
+            ["temperature"] = 0,
+            ["max_tokens"] = 512,
             ["messages"] = new JsonArray
             {
                 new JsonObject
@@ -172,59 +156,27 @@ public class UITarsClient : IUITarsClient, IDisposable
     // ── 辅助方法 ──────────────────────────────
 
     /// <summary>
-    /// 从模型输出中提取坐标，支持 bbox_2d 和 box_start/box_end 两种格式。
+    /// 从模型输出中提取 0 到 1 范围的归一化坐标。
     /// </summary>
     public static ModelPoint? ParseBboxCoordinate(string content)
     {
-        var m = _bboxRegex.Match(content);
-        if (!m.Success) m = _boxTagRegex.Match(content);
+        var m = Regex.Match(content, @"[""']x[""']\s*:\s*(?<x>0(?:\.\d+)?|1(?:\.0+)?)\s*,\s*[""']y[""']\s*:\s*(?<y>0(?:\.\d+)?|1(?:\.0+)?)(?=\s*[,}])", RegexOptions.IgnoreCase);
+        if (!m.Success) m = Regex.Match(content, @"(?:click|left_click)\s*\(\s*x\s*=\s*(?<x>0(?:\.\d+)?|1(?:\.0+)?)\s*,\s*y\s*=\s*(?<y>0(?:\.\d+)?|1(?:\.0+)?)\s*\)", RegexOptions.IgnoreCase);
+        if (!m.Success) m = Regex.Match(content, @"[""'](?:coordinate|coordinates|position)[""']\s*:\s*\[\s*(?<x>0(?:\.\d+)?|1(?:\.0+)?)\s*,\s*(?<y>0(?:\.\d+)?|1(?:\.0+)?)\s*\]", RegexOptions.IgnoreCase);
         if (!m.Success) return null;
-        return new ModelPoint(int.Parse(m.Groups[1].Value),
-                              int.Parse(m.Groups[2].Value));
+        return new ModelPoint(double.Parse(m.Groups["x"].Value, System.Globalization.CultureInfo.InvariantCulture),
+                              double.Parse(m.Groups["y"].Value, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>
-    /// 将 1920×1080 空间坐标换算为实际屏幕像素坐标。
+    /// 将归一化坐标换算为截图内像素坐标。
     /// </summary>
     public static PixelPoint ToPixel(ModelPoint p, int screenW, int screenH)
     {
-        int px = (int)Math.Round((double)p.X / TargetW * screenW);
-        int py = (int)Math.Round((double)p.Y / TargetH * screenH);
+        int px = Math.Clamp((int)Math.Round(p.X * screenW), 0, screenW - 1);
+        int py = Math.Clamp((int)Math.Round(p.Y * screenH), 0, screenH - 1);
         return new PixelPoint(px, py);
     }
-
-    /// <summary>
-    /// Qwen2.5-VL / UI-TARS 1.5 的图像预处理缩放逻辑，返回 (modelH, modelW)。
-    /// </summary>
-    public static (int H, int W) SmartResize(int height, int width)
-    {
-        int hBar = Math.Max(ImageFactor, RoundByFactor(height, ImageFactor));
-        int wBar = Math.Max(ImageFactor, RoundByFactor(width,  ImageFactor));
-
-        if ((long)hBar * wBar > MaxPixels)
-        {
-            double beta = Math.Sqrt((double)height * width / MaxPixels);
-            hBar = FloorByFactor((int)(height / beta), ImageFactor);
-            wBar = FloorByFactor((int)(width  / beta), ImageFactor);
-        }
-        else if ((long)hBar * wBar < MinPixels)
-        {
-            double beta = Math.Sqrt((double)MinPixels / (height * width));
-            hBar = CeilByFactor((int)(height * beta), ImageFactor);
-            wBar = CeilByFactor((int)(width  * beta), ImageFactor);
-        }
-
-        return (hBar, wBar);
-    }
-
-    private static int RoundByFactor(int n, int factor) =>
-        (int)Math.Round((double)n / factor) * factor;
-
-    private static int CeilByFactor(int n, int factor) =>
-        (int)Math.Ceiling((double)n / factor) * factor;
-
-    private static int FloorByFactor(int n, int factor) =>
-        (int)Math.Floor((double)n / factor) * factor;
 
     private static byte[] ResizeTo(byte[] data, int w, int h)
     {
@@ -241,32 +193,3 @@ public class UITarsClient : IUITarsClient, IDisposable
     public void Dispose() => _http.Dispose();
 }
 
-// ─────────────────────────────────────────────
-// 调用示例（可复制到 Program.cs / 任意入口）
-// ─────────────────────────────────────────────
-//
-// 【示例 1】从文件读取截图，找到目标元素坐标
-//
-//   using var tars = new UITarsClient();
-//
-//   byte[] screenshot = await File.ReadAllBytesAsync("screen.png");
-//   var result = await tars.AskAsync(screenshot, "请找出开始菜单按钮的中心坐标");
-//
-//   if (result.Point is { } p)
-//   {
-//       // 需传入原始截图尺寸
-//       var pixel = UITarsClient.ToPixel(p, origW: 2560, origH: 1440);
-//       Console.WriteLine($"模型空间: ({p.X}, {p.Y})");
-//       Console.WriteLine($"像素坐标: ({pixel.X}, {pixel.Y})");
-//   }
-//   else
-//   {
-//       Console.WriteLine("未识别到坐标，原始回答: " + result.RawContent);
-//   }
-//
-// ─────────────────────────────────────────────
-// 【前置条件】
-//   1. 启动 LM Studio，加载 Bytedancing/ui-tars-1.5-7B 模型
-//   2. 确认 Local Server 已运行，默认端口 1234
-//   3. 项目添加 System.Net.Http 和 System.Text.Json（.NET 6+ 内置）
-// ─────────────────────────────────────────────

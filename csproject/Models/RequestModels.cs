@@ -65,9 +65,9 @@ public class LocateElementData
     public int X { get; set; }
     /// <summary>实际像素坐标 Y</summary>
     public int Y { get; set; }
-    /// <summary>UI-TARS 归一化坐标 X（0~1000）</summary>
+    /// <summary>截图内归一化坐标 X（0~1000）</summary>
     public int NormalizedX { get; set; }
-    /// <summary>UI-TARS 归一化坐标 Y（0~1000）</summary>
+    /// <summary>截图内归一化坐标 Y（0~1000）</summary>
     public int NormalizedY { get; set; }
     public int ScreenWidth { get; set; }
     public int ScreenHeight { get; set; }
